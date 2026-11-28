@@ -31,14 +31,18 @@ jobs:
 
       - name: Configure Android SDK
         run: |
-          echo "$ANDROID_HOME/platform-tools" >> $GITHUB_PATH
-          echo "$ANDROID_HOME/build-tools/36.0.0" >> $GITHUB_PATH
+          echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
+          echo "$ANDROID_HOME/build-tools/36.0.0" >> "$GITHUB_PATH"
 
       - name: Install Android SDK packages
         run: |
           SDKMANAGER=$(find "$ANDROID_HOME/cmdline-tools" -name sdkmanager -type f | sort -V | tail -n 1)
+          if [ -z "$SDKMANAGER" ]; then
+            echo "Android sdkmanager not found"
+            exit 1
+          fi
           chmod +x "$SDKMANAGER"
-          yes | "$SDKMANAGER" --sdk_root="$ANDROID_HOME" --licenses || true
+          "$SDKMANAGER" --sdk_root="$ANDROID_HOME" --licenses
           "$SDKMANAGER" --sdk_root="$ANDROID_HOME" --install "platforms;android-36" "build-tools;36.0.0" "platform-tools"
 
       - name: Set up Gradle
@@ -48,6 +52,11 @@ jobs:
 
       - name: Extract Android project
         run: unzip -o GENLOG_PRO_Android_Source.zip -d .
+
+      - name: Check project files
+        run: |
+          test -f GENLOG_PRO_Android/settings.gradle || test -f GENLOG_PRO_Android/settings.gradle.kts
+          test -f GENLOG_PRO_Android/app/build.gradle || test -f GENLOG_PRO_Android/app/build.gradle.kts
 
       - name: Build APK
         working-directory: GENLOG_PRO_Android
@@ -59,3 +68,4 @@ jobs:
           name: GENLOG-PRO-APK
           path: GENLOG_PRO_Android/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
+

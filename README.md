@@ -1,0 +1,2 @@
+# GENLOG
+Generator foto app

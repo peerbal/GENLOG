@@ -23,47 +23,84 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Set up Java 17
+      - name: Set up Java
         uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: "17"
+          java-version: '17'
 
-      - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
-
-      - name: Install Android SDK packages
+      - name: Install Android SDK components
+        shell: bash
         run: |
-          sdkmanager --install \
+          set -e
+
+          SDKMANAGER=$(find "$ANDROID_HOME/cmdline-tools" \
+            -type f -name sdkmanager | sort -V | tail -n 1)
+
+          if [ -z "$SDKMANAGER" ]; then
+            echo "ERROR: Android sdkmanager not found"
+            exit 1
+          fi
+
+          echo "Using SDK Manager: $SDKMANAGER"
+
+          yes | "$SDKMANAGER" --licenses || true
+
+          "$SDKMANAGER" --install \
             "platform-tools" \
             "platforms;android-36" \
             "build-tools;36.0.0"
 
       - name: Extract GENLOG PRO source
         run: |
-          unzip -o GENLOG_PRO_Android_Source.zip -d android_source
+          set -e
 
-      - name: Find Gradle project
-        run: |
-          PROJECT_DIR=$(find android_source -name settings.gradle -o -name settings.gradle.kts | head -n 1 | xargs dirname)
-          if [ -z "$PROJECT_DIR" ]; then
-            echo "ERROR: Gradle project not found"
+          if [ ! -f "GENLOG_PRO_Android_Source.zip" ]; then
+            echo "ERROR: GENLOG PRO source ZIP not found"
             exit 1
           fi
+
+          mkdir -p android-source
+          unzip -q GENLOG_PRO_Android_Source.zip -d android-source
+
+          echo "Source extracted successfully"
+
+      - name: Locate Android project
+        shell: bash
+        run: |
+          set -e
+
+          GRADLE_FILE=$(find android-source -type f \
+            -name gradlew | head -n 1)
+
+          if [ -z "$GRADLE_FILE" ]; then
+            echo "ERROR: Gradle wrapper not found in source ZIP"
+            exit 1
+          fi
+
+          PROJECT_DIR=$(dirname "$GRADLE_FILE")
+
           echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
+
+          chmod +x "$GRADLE_FILE"
+
+          echo "Android project found: $PROJECT_DIR"
 
       - name: Build GENLOG PRO APK
         run: |
+          set -e
           cd "$PROJECT_DIR"
-          chmod +x ./gradlew
-          ./gradlew --no-daemon assembleDebug
+
+          ./gradlew --no-daemon clean assembleDebug
 
       - name: Upload GENLOG PRO APK
         uses: actions/upload-artifact@v4
         with:
           name: GENLOG-PRO-APK
-          path: android_source/**/build/outputs/apk/**/*.apk
+          path: android-source/**/build/outputs/apk/**/*.apk
           if-no-files-found: error
+          retention-days: 14
+
 
 
 

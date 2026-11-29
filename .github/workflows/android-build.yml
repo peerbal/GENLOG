@@ -13,7 +13,9 @@ permissions:
 
 jobs:
   build:
+    name: Build Android APK
     runs-on: ubuntu-latest
+    timeout-minutes: 30
 
     env:
       ANDROID_HOME: /usr/local/lib/android/sdk
@@ -27,58 +29,83 @@ jobs:
         uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: '17'
+          java-version: "17"
+          cache: gradle
 
       - name: Set up Android SDK
-        uses: android-actions/setup-android@v4
+        uses: android-actions/setup-android@v3
         with:
-          packages: 'platform-tools'
+          packages: |
+            platform-tools
+            platforms;android-36
+            build-tools;36.0.0
 
-      - name: Install Android SDK packages
+      - name: Verify Android SDK
         run: |
-          yes | sdkmanager --licenses
-          sdkmanager "platforms;android-35"
-          sdkmanager "build-tools;35.0.0"
+          echo "Checking Android SDK..."
+          test -d "$ANDROID_HOME/platforms/android-36"
+          test -d "$ANDROID_HOME/build-tools/36.0.0"
+          echo "Android SDK ready."
 
-      - name: Check source ZIP
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.13"
+
+      - name: Verify project archive
         run: |
           test -f GENLOG_PRO_Android_Source.zip
-          echo "GENLOG PRO source ZIP found"
+          unzip -t GENLOG_PRO_Android_Source.zip
 
-      - name: Extract Android source
+      - name: Extract Android project
         run: |
           mkdir -p app_source
-          unzip -o GENLOG_PRO_Android_Source.zip -d app_source
+          unzip -q GENLOG_PRO_Android_Source.zip -d app_source
 
-      - name: Find Gradle project
-        run: |
-          GRADLE_FILE=$(find app_source -type f -name gradlew | head -n 1)
+          PROJECT_DIR="app_source/GENLOG_PRO_Android"
 
-          if [ -z "$GRADLE_FILE" ]; then
-            echo "ERROR: Gradle wrapper not found"
+          if [ ! -f "$PROJECT_DIR/settings.gradle" ]; then
+            echo "Android project settings.gradle not found."
             find app_source -maxdepth 4 -type f
             exit 1
           fi
 
-          PROJECT_DIR=$(dirname "$GRADLE_FILE")
-          echo "PROJECT_DIR=$PROJECT_DIR" >> $GITHUB_ENV
+          echo "Project found:"
+          ls -la "$PROJECT_DIR"
 
-          chmod +x "$GRADLE_FILE"
-
-          echo "Found project at $PROJECT_DIR"
+      - name: Check Gradle configuration
+        working-directory: app_source/GENLOG_PRO_Android
+        run: |
+          test -f settings.gradle
+          test -f build.gradle
+          test -f app/build.gradle
+          echo "Gradle configuration found."
 
       - name: Build GENLOG PRO APK
+        working-directory: app_source/GENLOG_PRO_Android
         run: |
-          cd "$PROJECT_DIR"
-          ./gradlew --no-daemon assembleDebug --stacktrace
+          gradle --no-daemon --stacktrace clean assembleDebug
+
+      - name: Verify APK
+        run: |
+          APK="app_source/GENLOG_PRO_Android/app/build/outputs/apk/debug/app-debug.apk"
+
+          if [ ! -f "$APK" ]; then
+            echo "APK was not generated."
+            exit 1
+          fi
+
+          echo "APK successfully generated."
+          ls -lh "$APK"
 
       - name: Upload GENLOG PRO APK
         uses: actions/upload-artifact@v4
         with:
           name: GENLOG-PRO-APK
-          path: app_source/**/build/outputs/apk/debug/*.apk
+          path: app_source/GENLOG_PRO_Android/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
           retention-days: 14
+
 
 
 

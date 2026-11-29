@@ -25,19 +25,15 @@ jobs:
           distribution: temurin
           java-version: "17"
 
-      - name: Install Android SDK
+      - name: Set up Android SDK
         uses: android-actions/setup-android@v3
 
-      - name: Install Android packages
-        run: |
-          sdkmanager --install "platform-tools" "platforms;android-35" "build-tools;35.0.0"
-
-      - name: Extract Android source
+      - name: Extract source
         run: |
           mkdir app_source
           unzip GENLOG_PRO_Android_Source.zip -d app_source
 
-      - name: Find Gradle project
+      - name: Locate Gradle project
         run: |
           find app_source -name gradlew -type f
 
@@ -45,7 +41,7 @@ jobs:
         run: |
           GRADLEW=$(find app_source -name gradlew -type f | head -n 1)
           if [ -z "$GRADLEW" ]; then
-            echo "ERROR: Gradle wrapper not found"
+            echo "No Gradle wrapper found"
             exit 1
           fi
           cd "$(dirname "$GRADLEW")"
@@ -58,4 +54,5 @@ jobs:
           name: GENLOG-PRO-APK
           path: app_source/**/build/outputs/apk/**/*.apk
           if-no-files-found: error
+
 

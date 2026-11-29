@@ -22,7 +22,7 @@ jobs:
       ANDROID_SDK_ROOT: /usr/local/lib/android/sdk
 
     steps:
-      - name: Download project from GitHub
+      - name: Checkout project
         uses: actions/checkout@v4
 
       - name: Install Java 17
@@ -31,36 +31,34 @@ jobs:
           distribution: temurin
           java-version: "17"
 
-      - name: Install Android SDK
-        uses: android-actions/setup-android@v3
-        with:
-          packages: |
-            platform-tools
-            platforms;android-36
-            build-tools;36.0.0
-
-      - name: Accept Android SDK licences
+      - name: Install Android SDK packages
         run: |
-          yes | sdkmanager --licenses || true
+          SDKMANAGER=$(find "$ANDROID_HOME/cmdline-tools" -name sdkmanager -type f | sort -V | tail -n 1)
+
+          if [ -z "$SDKMANAGER" ]; then
+            echo "ERROR: sdkmanager not found."
+            exit 1
+          fi
+
+          chmod +x "$SDKMANAGER"
+
+          yes | "$SDKMANAGER" --sdk_root="$ANDROID_HOME" --licenses || true
+
+          "$SDKMANAGER" --sdk_root="$ANDROID_HOME" "platform-tools"
+          "$SDKMANAGER" --sdk_root="$ANDROID_HOME" "platforms;android-36"
+          "$SDKMANAGER" --sdk_root="$ANDROID_HOME" "build-tools;36.0.0"
 
       - name: Verify Android SDK
         run: |
-          echo "Java version:"
-          java -version
-
-          echo "Android SDK:"
+          test -d "$ANDROID_HOME/platform-tools"
           test -d "$ANDROID_HOME/platforms/android-36"
           test -d "$ANDROID_HOME/build-tools/36.0.0"
-
-          echo "Android SDK checks passed."
-
-      - name: Check project ZIP
-        run: |
-          test -f GENLOG_PRO_Android_Source.zip
-          unzip -t GENLOG_PRO_Android_Source.zip
+          echo "Android SDK installed successfully."
 
       - name: Extract Android project
         run: |
+          test -f GENLOG_PRO_Android_Source.zip
+          unzip -t GENLOG_PRO_Android_Source.zip
           mkdir -p app_source
           unzip -q GENLOG_PRO_Android_Source.zip -d app_source
 
@@ -70,8 +68,7 @@ jobs:
           test -f "$PROJECT/build.gradle"
           test -f "$PROJECT/app/build.gradle"
 
-          echo "Project files found:"
-          ls -la "$PROJECT"
+          echo "Project files verified."
 
       - name: Install Gradle 8.13
         uses: gradle/actions/setup-gradle@v4
@@ -79,39 +76,26 @@ jobs:
           gradle-version: "8.13"
           cache-disabled: true
 
-      - name: Verify Gradle
-        run: |
-          gradle --version
-
-      - name: Build GENLOG PRO APK
+      - name: Build APK
         working-directory: app_source/GENLOG_PRO_Android
         run: |
-          gradle \
-            --no-daemon \
-            --stacktrace \
-            --warning-mode all \
-            clean assembleDebug
+          gradle --no-daemon --stacktrace clean assembleDebug
 
-      - name: Check APK was created
+      - name: Verify APK
         run: |
           APK="app_source/GENLOG_PRO_Android/app/build/outputs/apk/debug/app-debug.apk"
 
-          if [ ! -f "$APK" ]; then
-            echo "ERROR: APK file was not created."
-            find app_source -type f -name "*.apk"
-            exit 1
-          fi
-
-          echo "APK BUILD SUCCESSFUL"
+          test -f "$APK"
           ls -lh "$APK"
 
-      - name: Upload GENLOG PRO APK
+      - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
           name: GENLOG-PRO-APK
           path: app_source/GENLOG_PRO_Android/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
           retention-days: 14
+
 
 
 

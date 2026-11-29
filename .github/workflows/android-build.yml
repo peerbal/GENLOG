@@ -13,9 +13,9 @@ permissions:
 
 jobs:
   build:
-    name: Build Android APK
+    name: Build GENLOG PRO Android APK
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 40
 
     env:
       ANDROID_HOME: /usr/local/lib/android/sdk
@@ -30,11 +30,11 @@ jobs:
         with:
           distribution: temurin
           java-version: "17"
-          cache: gradle
 
       - name: Set up Android SDK
         uses: android-actions/setup-android@v3
         with:
+          accept-android-sdk-licenses: true
           packages: |
             platform-tools
             platforms;android-36
@@ -43,68 +43,94 @@ jobs:
       - name: Verify Android SDK
         run: |
           echo "Checking Android SDK..."
+          sdkmanager --list_installed
           test -d "$ANDROID_HOME/platforms/android-36"
           test -d "$ANDROID_HOME/build-tools/36.0.0"
-          echo "Android SDK ready."
+          echo "Android SDK is ready."
 
-      - name: Set up Gradle
-        uses: gradle/actions/setup-gradle@v4
-        with:
-          gradle-version: "8.13"
-
-      - name: Verify project archive
+      - name: Check and extract project ZIP
         run: |
-          test -f GENLOG_PRO_Android_Source.zip
+          if [ ! -f "GENLOG_PRO_Android_Source.zip" ]; then
+            echo "ERROR: GENLOG_PRO_Android_Source.zip is missing."
+            exit 1
+          fi
+
           unzip -t GENLOG_PRO_Android_Source.zip
-
-      - name: Extract Android project
-        run: |
           mkdir -p app_source
           unzip -q GENLOG_PRO_Android_Source.zip -d app_source
 
-          PROJECT_DIR="app_source/GENLOG_PRO_Android"
+          SETTINGS_FILE=$(find app_source -type f \( \
+            -name "settings.gradle" -o \
+            -name "settings.gradle.kts" \
+          \) -print -quit)
 
-          if [ ! -f "$PROJECT_DIR/settings.gradle" ]; then
-            echo "Android project settings.gradle not found."
-            find app_source -maxdepth 4 -type f
+          if [ -z "$SETTINGS_FILE" ]; then
+            echo "ERROR: Could not find the Gradle settings file."
+            find app_source -maxdepth 5 -type f
             exit 1
           fi
 
-          echo "Project found:"
+          PROJECT_DIR=$(dirname "$SETTINGS_FILE")
+          echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
+
+          echo "Android project found at: $PROJECT_DIR"
           ls -la "$PROJECT_DIR"
 
-      - name: Check Gradle configuration
-        working-directory: app_source/GENLOG_PRO_Android
-        run: |
-          test -f settings.gradle
-          test -f build.gradle
-          test -f app/build.gradle
-          echo "Gradle configuration found."
+      - name: Set up Gradle 8.13
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.13"
+          cache-disabled: true
 
-      - name: Build GENLOG PRO APK
-        working-directory: app_source/GENLOG_PRO_Android
+      - name: Check Gradle files
         run: |
-          gradle --no-daemon --stacktrace clean assembleDebug
+          echo "Checking project configuration..."
 
-      - name: Verify APK
-        run: |
-          APK="app_source/GENLOG_PRO_Android/app/build/outputs/apk/debug/app-debug.apk"
-
-          if [ ! -f "$APK" ]; then
-            echo "APK was not generated."
+          if [ ! -f "$PROJECT_DIR/build.gradle" ] && \
+             [ ! -f "$PROJECT_DIR/build.gradle.kts" ]; then
+            echo "ERROR: Main build.gradle file is missing."
             exit 1
           fi
 
-          echo "APK successfully generated."
+          if [ ! -f "$PROJECT_DIR/app/build.gradle" ] && \
+             [ ! -f "$PROJECT_DIR/app/build.gradle.kts" ]; then
+            echo "ERROR: App module Gradle file is missing."
+            exit 1
+          fi
+
+          echo "Gradle files found."
+
+      - name: Show Gradle version
+        run: gradle --version
+
+      - name: Build GENLOG PRO APK
+        run: |
+          cd "$PROJECT_DIR"
+          gradle --no-daemon --stacktrace clean assembleDebug
+
+      - name: Find generated APK
+        run: |
+          APK=$(find "$PROJECT_DIR" -type f \
+            -path "*/build/outputs/apk/debug/*.apk" \
+            -print -quit)
+
+          if [ -z "$APK" ]; then
+            echo "ERROR: APK was not generated."
+            exit 1
+          fi
+
+          echo "APK_PATH=$APK" >> "$GITHUB_ENV"
+          echo "APK successfully generated:"
           ls -lh "$APK"
 
       - name: Upload GENLOG PRO APK
         uses: actions/upload-artifact@v4
         with:
           name: GENLOG-PRO-APK
-          path: app_source/GENLOG_PRO_Android/app/build/outputs/apk/debug/app-debug.apk
+          path: ${{ env.APK_PATH }}
           if-no-files-found: error
           retention-days: 14
+
 
 
 

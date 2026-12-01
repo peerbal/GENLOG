@@ -1,26 +1,22 @@
 
-name: Build GENLOG PRO APK
+name: Build GENLOG APK
 
 on:
   workflow_dispatch:
   push:
-    paths:
-      - "GENLOG_PRO_Android_Source.zip"
-      - ".github/workflows/android-build.yml"
+    branches:
+      - main
 
 permissions:
   contents: read
 
 jobs:
   build:
+    name: Build GENLOG Android App
     runs-on: ubuntu-latest
 
-    env:
-      ANDROID_HOME: /usr/local/lib/android/sdk
-      ANDROID_SDK_ROOT: /usr/local/lib/android/sdk
-
     steps:
-      - name: Checkout repository
+      - name: Checkout GENLOG
         uses: actions/checkout@v4
 
       - name: Set up Java 17
@@ -29,137 +25,24 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      - name: Set up Gradle 8.13
-        uses: gradle/actions/setup-gradle@v4
-        with:
-          gradle-version: '8.13'
-          cache-disabled: true
-
-      - name: Locate Android SDK
-        shell: bash
-        run: |
-          SDKMANAGER=$(find "$ANDROID_HOME/cmdline-tools" \
-            -name sdkmanager -type f | sort -V | tail -n 1)
-
-          if [ -z "$SDKMANAGER" ]; then
-            echo "Android SDK manager not found"
-            exit 1
-          fi
-
-          echo "SDKMANAGER=$SDKMANAGER" >> "$GITHUB_ENV"
-
-      - name: Accept Android SDK licenses
-        shell: bash
-        run: |
-          set +o pipefail
-          yes | "$SDKMANAGER" --licenses
-          set -o pipefail
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
 
       - name: Install Android SDK packages
         run: |
-          "$SDKMANAGER" --install \
-            "platform-tools" \
-            "platforms;android-36" \
-            "build-tools;36.0.0"
+          sdkmanager "platform-tools" "platforms;android-35" "build-tools;35.0.0"
 
-      - name: Extract GENLOG PRO source
+      - name: Build GENLOG APK
         run: |
-          test -f GENLOG_PRO_Android_Source.zip
-          mkdir -p app_source
-          unzip -o GENLOG_PRO_Android_Source.zip -d app_source
+          gradle --version
+          gradle assembleDebug --no-daemon
 
-      - name: Locate Android project
-        shell: bash
-        run: |
-          PROJECT_DIR=$(find "$GITHUB_WORKSPACE/app_source" \
-            -type f \( -name settings.gradle \
-            -o -name settings.gradle.kts \) \
-            -print -quit | xargs -r dirname)
-
-          if [ -z "$PROJECT_DIR" ]; then
-            echo "Android project not found"
-            exit 1
-          fi
-
-          echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
-
-      - name: Fix Gradle wrapper
-        shell: bash
-        run: |
-          WRAPPER="$PROJECT_DIR/gradle/wrapper/gradle-wrapper.properties"
-
-          if [ -f "$WRAPPER" ]; then
-            sed -i 's/gradle-8\.13\.2-/gradle-8.13-/g' "$WRAPPER"
-            cat "$WRAPPER"
-          fi
-
-      - name: Configure Java and Kotlin JVM targets
-        shell: bash
-        run: |
-          cat > "$RUNNER_TEMP/genlog-jvm.gradle" <<'EOF'
-          allprojects {
-              tasks.withType(
-                  org.gradle.api.tasks.compile.JavaCompile
-              ).configureEach {
-                  sourceCompatibility = "17"
-                  targetCompatibility = "17"
-                  options.release = 17
-              }
-
-              tasks.configureEach { task ->
-                  if (task.class.name.contains("KotlinCompile")) {
-                      try {
-                          task.kotlinOptions.jvmTarget = "17"
-                      } catch (Exception ignored) {
-                          println("Kotlin JVM target configuration skipped for ${task.name}")
-                      }
-                  }
-              }
-          }
-          EOF
-
-          echo "JVM compatibility configuration created"
-
-      - name: Build GENLOG PRO APK
-        shell: bash
-        run: |
-          cd "$PROJECT_DIR"
-
-          if [ -f "./gradlew" ]; then
-            chmod +x ./gradlew
-            ./gradlew \
-              --no-daemon \
-              --init-script "$RUNNER_TEMP/genlog-jvm.gradle" \
-              clean assembleDebug --stacktrace
-          else
-            gradle \
-              --no-daemon \
-              --init-script "$RUNNER_TEMP/genlog-jvm.gradle" \
-              clean assembleDebug --stacktrace
-          fi
-
-      - name: Verify APK
-        shell: bash
-        run: |
-          APK=$(find "$PROJECT_DIR" \
-            -type f -path "*/build/outputs/apk/debug/*.apk" \
-            -print -quit)
-
-          if [ -z "$APK" ]; then
-            echo "APK not found"
-            exit 1
-          fi
-
-          echo "BUILD SUCCESSFUL"
-          ls -lh "$APK"
-
-      - name: Upload GENLOG PRO APK
+      - name: Upload GENLOG APK
         uses: actions/upload-artifact@v4
         with:
-          name: GENLOG-PRO-APK
-          path: app_source/**/build/outputs/apk/debug/*.apk
+          name: GENLOG-APK
+          path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
-          retention-days: 14
 
 
 
